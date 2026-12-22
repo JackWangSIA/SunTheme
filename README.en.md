@@ -2,117 +2,89 @@
 
 [简体中文](README.md) | English
 
-A tiny Windows utility that writes your daily light/dark switching rule into **Windows Task Scheduler** once. After that, close and delete `SunTheme.exe`; Windows does the switching on its own. There is no SunTheme process left running in the background. When you want to change it back, run any fresh copy of `SunTheme.exe`.
+**A tiny Windows utility you set up once — then delete.**
 
-![SunTheme with the sunrise/sunset schedule installed](docs/screenshot-solar.png)
+SunTheme is a portable 224 KB app that hands your daily light/dark switching rule to Windows' built-in **Task Scheduler**. After setup, Windows changes the theme at the right times without SunTheme running in the background.
+
+**[Download SunTheme v1.0.0 (Windows x64, ZIP)](https://github.com/JackWangSIA/SunTheme/releases/download/v1.0.0/SunTheme-v1.0.0-win-x64.zip)**  
+[Releases page](https://github.com/JackWangSIA/SunTheme/releases/latest)
+
+![SunTheme English interface with the schedule installed](docs/screenshot-english.png)
 
 ## What it does
 
-- **Sunrise & sunset mode**: light during local daytime (sunrise ≤ now < sunset), dark otherwise. Sunrise and sunset are recalculated for each day, not fixed times.
-- **Custom hours mode**: set your own daily "Light hours start" and "Light hours end"; the time in between is light and the rest is dark. If the end is earlier than the start, the window wraps overnight (for example 22:00 → 06:00). Equal start and end times are rejected with a clear message.
-- **Use it once, then delete it**: after you click **Install Windows schedule**, the job belongs to Windows. There is no tray icon, no daemon, no SunTheme startup entry, and no background process.
-- **Restore any time**: run a fresh copy of `SunTheme.exe` and choose either **Restore original** (the exact light/dark values from before your first installation) or **Windows default light**. Both remove SunTheme's Windows task, runner script and state.
-- **Chinese and English interface**: Chinese is the default. A simple `中文 | EN` toggle in the top-right corner switches the whole interface; the choice is remembered.
-- **Key facts are written directly in the UI**: a fixed card below the main button explains what happens if the PC is off at switch time, and that the app can be deleted with no background performance cost.
+- **Follow sunrise and sunset**: light during local daytime, dark at night; sunrise and sunset are recalculated for each day.
+- **Or set your own hours**: for example, light from 07:00 to 22:00 and dark otherwise. An end time earlier than the start wraps overnight.
+- **PC off at switch time? No problem.** After you next turn it on and sign in, Windows sets the light or dark mode that fits that moment.
+- **Use it once, then delete it**: no background app, no tray icon, no service and no ongoing performance cost.
+- **Change your mind anytime**: reopen the app and restore your original settings or Windows' default light mode in one click.
+- **Chinese and English interface**: Chinese by default; use the `中文 | EN` toggle in the top-right corner.
 
-![SunTheme in custom-hours mode](docs/screenshot-custom.png)
+![SunTheme English interface in custom-hours mode](docs/screenshot-english-custom.png)
 
-## How to use
+## Quick start
 
-**Requirements**: 64-bit Windows 10 or 11 with the built-in .NET Framework 4.8 and Windows PowerShell 5.1. No administrator rights, installer or extra dependencies are needed.
+1. Download the ZIP and unzip it (it contains `SunTheme.exe` plus a short guide). Double-click `SunTheme.exe`. No installation is needed; Windows 10/11 64-bit is supported.
+2. Choose **Sunrise & sunset** (click **Change** if the estimated location is wrong) or **Custom hours** (set when light hours start and end).
+3. Click **Install Windows schedule**. When you see the confirmation, close the window; you can then delete `SunTheme.exe` and its folder.
 
-1. Put `SunTheme.exe` in any folder and double-click it.
-2. Pick a mode:
-   - **Sunrise & sunset**: on first use it estimates your city from your IP address and shows today's sunrise, sunset and the next switch. If the guess is wrong, click **Change** and pick one of 53 built-in cities or enter latitude/longitude. While location lookup is in progress you can click **Choose manually**.
-   - **Custom hours**: set when light hours start and end with the two time pickers.
-3. Click **Install Windows schedule**. The current look is applied once immediately and the future rule is handed to Windows.
-4. When you see the green confirmation "Windows schedule installed · You can now close and delete this app", close the window. **You can now delete `SunTheme.exe` (and the whole download folder)**. Windows continues to switch automatically.
-5. To stop or revert, open a newly downloaded copy of `SunTheme.exe`. It recognises the installed schedule and offers:
-   - **Restore original**: removes the schedule and restores the exact app/system values from before your first installation. Values that did not exist originally are removed again.
-   - **Windows default light**: removes the schedule and sets both app and system appearance to Windows' default light mode.
+> The executable is not code-signed. If SmartScreen appears on the first launch, check the source and click "More info → Run anyway".
 
-> The executable is not code-signed. If SmartScreen appears on first launch, check the source and choose "More info → Run anyway".
+## Why does it keep switching after I delete the app?
 
-## Interface languages
+Windows has no native "switch my theme at sunrise and sunset" setting. SunTheme writes the rule into Windows' built-in **Task Scheduler**:
 
-Chinese is used on a fresh profile. The `中文 | EN` switch in the top-right corner changes the whole interface: buttons, hints, messages, the location dialog, preview labels and validation text. The preference is stored in `HKCU\Software\SunTheme.UI` and reused next time.
+- One per-user task stays in Task Scheduler: `SunTheme.Solar.<user SID>` or `SunTheme.Custom.<user SID>`.
+- One small runner script stays at `%LOCALAPPDATA%\SunTheme\runner-*.ps1` and is launched only when a switch is due.
+- At a switch moment Windows starts its built-in PowerShell for about 1–2 seconds, updates the light/dark values, and exits.
 
-![English interface](docs/screenshot-english.png)
+So there is no always-on app: no tray icon, no service, no SunTheme startup entry and no polling loop. The task and script are the rule you installed; the restore buttons in the app remove both. Do not delete the scripts under `%LOCALAPPDATA%\SunTheme` while you still want scheduled switching.
 
-## Why it keeps switching after the app is deleted
+## If the PC is off at switch time
 
-Windows does not natively offer a "switch my theme at sunrise/sunset" setting. SunTheme implements this through **Task Scheduler**, a built-in Windows component. After installation there are only:
+The task cannot run while the PC is off. **After you next turn it on and sign in**, Windows runs the missed task and SunTheme checks the time *now*:
 
-- **One per-user scheduled task**, stored in the Task Scheduler Library root:
-  - Sunrise/sunset mode: `SunTheme.Solar.<current user SID>`, with an "at logon" trigger and a one-shot trigger for the next sunrise or sunset. Each run calculates the following boundary and updates its own trigger.
-  - Custom hours mode: `SunTheme.Custom.<current user SID>`, with an "at logon" trigger and two daily triggers at the start and end of the light window.
-- **One small script called only by Task Scheduler**: `%LOCALAPPDATA%\SunTheme\runner-solar-….ps1` or `runner-custom-….ps1`. It contains the current mode's parameters and logic, and does not reference `SunTheme.exe`.
-- **A small amount of state**: `HKCU\Software\SunTheme`, holding the mode, location or hours, the original appearance backup, and the runner's last result.
+- inside light hours → switch to light;
+- outside light hours → switch to dark.
 
-The task runs as the current user with the least-privileged interactive token. No administrator password is stored. At a switch moment Task Scheduler starts the built-in Windows PowerShell for about 1–2 seconds to update two Registry values and broadcast the theme-change notification, then exits. **`SunTheme.exe` is not involved and can already be deleted.**
+It does not replay old missed states one by one. For sleep or hibernation, the task is also set to catch up as soon as the system is available again.
 
-This is not a resident background app: there is no tray icon, service, startup entry for SunTheme.exe, or polling loop. The runner script is part of the installed rule; it runs only during those brief Task Scheduler launches and is deleted when you restore. If you manually delete the scripts in `%LOCALAPPDATA%\SunTheme`, the schedule stops working until you run `SunTheme.exe` again.
+## Restore or uninstall
 
-## Reliability and limits
+Run any fresh copy of `SunTheme.exe`; it recognises the installed schedule.
 
-- **If the PC is off or the user is not signed in at switch time**: the task does not run then. After the next start and sign-in, the logon trigger runs, recalculates "which mode fits now", and sets light or dark accordingly. It does not replay old missed states one after another. For sleep/hibernate, Task Scheduler's `StartWhenAvailable` setting catches up as soon as possible. Failed runs are retried up to three times, one minute apart.
-- Each user has independent themes, tasks and state. Tasks run only while that user is signed in; appearance switches have no meaning before sign-in, and the logon trigger calibrates it on the next sign-in.
-- Switching uses `AppsUseLightTheme` and `SystemUsesLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, then broadcasts `WM_SETTINGCHANGE` / `ImmersiveColorSet`. Start, taskbar and apps that follow the system theme refresh. A few apps with their own independent theme settings may not follow. Wallpaper, accent colour and lock screen are not changed.
-- Auto-location only happens when a location is needed. It tries ipapi.co, get.geojs.io and ipwho.is HTTPS JSON endpoints and keeps only a coarse city and coordinates. A result whose timezone differs from this PC by more than 90 minutes is rejected. Manual city selection and custom-hours mode do not need geo-location.
-- If an organisation's policy or security software blocks Task Scheduler/PowerShell, the schedule cannot operate and the app reports the error during installation.
-- During polar day the schedule stays light; during polar night it stays dark. Near transitions it re-checks at local midnight.
+- **Restore original** puts the app and system appearance back to the exact values from before your first installation, and removes SunTheme's task, script and state.
+- **Windows default light** sets both to Windows' default light mode, and removes SunTheme's task, script and state.
 
-## Mode details
+Both truly stop automatic switching. Delete `SunTheme.exe` afterwards to uninstall completely. If you deleted only the exe, a new copy can still recognise and restore the schedule.
 
-### Sunrise & sunset
+## Interface language
 
-- Uses the same equations as NOAA's solar position calculations (sunrise/sunset with the sun's centre 0.833° below the horizon, including refraction). Tested results are within about ten seconds of public reference data.
-- Uses the **local time zone of the PC**.
-- Applies once at installation, then switches to light at sunrise and dark at sunset every day.
+Chinese is the default. The `中文 | EN` two-option button in the top-right corner changes the buttons, hints, location dialog and preview text; the choice is remembered for next time.
 
-### Custom hours
+## Location, data and privacy
 
-- Light between "Light hours start" and "Light hours end"; dark otherwise.
-- If the end is earlier than the start, the window wraps overnight. `22:00 → 06:00` means light from 22:00 until 06:00 next morning, dark the rest of the day.
-- Equal times are invalid; the UI explains the problem and disables installation.
-- After changing mode, hours or location while a schedule is installed, the UI says the changes are not applied yet. Clicking **Update Windows schedule** replaces the old plan and removes the other mode's task and old runner files.
+- The app goes online only when automatic location is needed. It tries ipapi.co, get.geojs.io and ipwho.is for a coarse city. If the result is wrong, pick one of 53 built-in cities or enter latitude/longitude; after that, no further location lookup is needed.
+- `HKCU\Software\SunTheme` stores the selected mode, coordinates or hours, the original appearance backup and the runner's last result. It is removed on restore.
+- `HKCU\Software\SunTheme.UI` stores only the interface language (Chinese / English); it is not part of the schedule.
+- No account, telemetry or uploads. Switching happens entirely on your PC.
+- Only the Windows "app" and "system" light/dark values are changed — not wallpaper, accent colour or lock screen. A few apps with their own theme setting may not follow.
 
-## Restore and remove completely
+## Build from source
 
-| Button | Behaviour |
-| --- | --- |
-| **Restore original** | Available only when a backup from the first installation exists. Removes SunTheme's task and script, and restores `AppsUseLightTheme` / `SystemUsesLightTheme` to their exact values from before installation (missing values become missing again; mixed app/system values are restored individually). |
-| **Windows default light** | Available at any time. If a task is installed, removes SunTheme's task and script, then sets both values to `1` (Windows' default light appearance). |
-
-After a restore, `HKCU\Software\SunTheme`, the task in Task Scheduler and the `%LOCALAPPDATA%\SunTheme` runner scripts are removed, so Windows no longer changes the theme automatically. Delete `SunTheme.exe` afterwards to remove the last file.
-
-If you delete only `SunTheme.exe` but leave the schedule installed, a newly downloaded copy will recognise the existing task and state.
-
-## Data and privacy
-
-- `HKCU\Software\SunTheme`: mode, location or hours, original backup values, plus `LastRun` / `LastResult` / `NextRun` diagnostics written by the runner (removed on restore).
-- `HKCU\Software\SunTheme.UI`: stores only the interface language (Chinese / English). It is not part of the schedule and remains after restore; you can delete it manually.
-- `%LOCALAPPDATA%\SunTheme\runner-*.ps1`: the Task Scheduler runner script; readable plain text, pure ASCII, no personal data beyond the chosen coordinates or hours and the task name.
-- No telemetry, accounts, uploads or background network connections. Only an automatic location lookup sends your IP to the public geo-location endpoints listed above; after that, switching happens entirely on this PC.
-
-## Verification and building from source
-
-The latest build was verified with 74 logic/scheduler/language checks, 47 off-screen real-window state and rendering checks (including the English UI and the location dialog), and 13 real-exe smoke checks covering install, exit, deleting the portable exe, Task Scheduler running the runner, and a fresh exe restoring the original settings. Earlier real process-level and real-clock tests on the same scheduling core add 43 checks, bringing the cumulative total to 177 passing checks. The real-clock test observed Windows switching to light at 08:19:01 and back to dark at 08:20:01 with no SunTheme process running.
-
-All temporary themes, scheduled tasks, state keys and runner files used by tests were cleaned up; test scripts are not part of this repository.
-
-Build with the C# compiler bundled with .NET Framework 4.x (no SDK or administrator rights required):
+Needs the .NET Framework 4.x `csc.exe` included with Windows; no SDK or administrator rights required.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 ```
 
-- `src/`: C# 5 compatible source, including `RunnerScript.ps1` as an embedded resource;
-- `assets/SunTheme.ico`, `assets/SunTheme-preview.png` and `tools/make_icon.py`: icon and generator;
-- `docs/`: interface screenshots;
-- `build.ps1`: invokes `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`, embeds icon, manifest and runner template, produces `SunTheme.exe`.
+- `src/`: C# 5 compatible source and the `RunnerScript.ps1` template
+- `assets/`, `tools/make_icon.py`: icon and generator
+- `build.ps1`: builds the single `SunTheme.exe` with icon, manifest and runner embedded
+
+Automated checks cover logic and scheduling, Chinese/English UI state and screenshots, a real-exe flow (install → delete the portable exe → run the Task Scheduler runner → restore with a fresh exe), and a real-clock test that changed the theme at the due minute with no SunTheme process running. Temporary tasks, registry state and scripts used by tests were cleaned up.
 
 ---
 
-Current build: `SunTheme.exe` · v1.0.0.0 · 224,256 bytes  
+Current release: `v1.0.0` · `SunTheme.exe` 224,256 bytes  
 SHA-256: `2B18D7FC4DB0510CBEC9E96402B569032713F6889AF5AE96839CFFAE325D1E4C`
