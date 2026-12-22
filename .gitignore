@@ -1,0 +1,8 @@
+desktop.ini
+Thumbs.db
+.DS_Store
+_test/
+__pycache__/
+*.pyc
+*.user
+.vs/
