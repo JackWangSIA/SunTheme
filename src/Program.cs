@@ -29,6 +29,15 @@ namespace SunTheme
                 string outDir = args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "SunTheme-uishot");
                 return UiTests.Run(outDir);
             }
+            if (args.Length > 0 && string.Equals(args[0], "--ambient", StringComparison.Ordinal))
+            {
+                return AmbientHost.Run();
+            }
+            if (args.Length > 1 && string.Equals(args[0], "--ambient-store", StringComparison.Ordinal))
+            {
+                bool once = args.Length > 2 && string.Equals(args[2], "once", StringComparison.Ordinal);
+                return AmbientHost.Run(new StateStore(args[1]), once);
+            }
 
             try
             {

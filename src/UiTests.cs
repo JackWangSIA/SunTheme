@@ -146,8 +146,8 @@ namespace SunTheme
                 Pump(350);
 
                 double scale = form.DeviceDpi / 96.0;
-                Size expectedClient = new Size((int)Math.Round(560 * scale), (int)Math.Round(818 * scale));
-                Check("Main window is exactly 560x818 logical pixels, scaled for DPI",
+                Size expectedClient = new Size((int)Math.Round(560 * scale), (int)Math.Round(916 * scale));
+                Check("Main window is exactly 560x916 logical pixels, scaled for DPI",
                     form.ClientSize == expectedClient && form.Width == expectedClient.Width && form.Height == expectedClient.Height,
                     form.Width + "x" + form.Height + " px, client " + form.ClientSize + ", scale " + scale.ToString("0.000"));
 
@@ -156,6 +156,7 @@ namespace SunTheme
                 Button light = (Button)Field(form, "_btnLight");
                 Button modeSolar = (Button)Field(form, "_btnModeSolar");
                 Button modeCustom = (Button)Field(form, "_btnModeCustom");
+                Button ambient = (Button)Field(form, "_btnAmbient");
                 LinkButton locationLink = (LinkButton)Field(form, "_btnLocation");
                 DateTimePicker timeStart = (DateTimePicker)Field(form, "_timeStart");
                 DateTimePicker timeEnd = (DateTimePicker)Field(form, "_timeEnd");
@@ -170,7 +171,25 @@ namespace SunTheme
                 Check("Idle: solar mode selected with location link",
                     modeSolar.Enabled && modeCustom.Enabled && locationLink.Visible && locationLink.Text == "更改" &&
                     !timeStart.Visible && !timeEnd.Visible, "link=" + locationLink.Text);
+                Check("Ambient toggle: present, enabled and off by default in solar mode",
+                    ambient.Visible && ambient.Enabled && ambient.Text == "关闭" &&
+                    !(bool)Field(form, "_ambientChoice") && !scheduler.AmbientExists &&
+                    !((SunThemeState)CallPrivate(form, "MakeDraft")).AmbientEnabled, ambient.Text);
                 Shot(form, Path.Combine(outDir, "01_solar_idle.png"));
+                ambient.PerformClick();
+                Pump(140);
+                Check("Ambient toggle: arming the draft creates no task and touches no display",
+                    (bool)Field(form, "_ambientChoice") && ambient.Text == "开启" &&
+                    ((SunThemeState)CallPrivate(form, "MakeDraft")).AmbientEnabled &&
+                    !scheduler.AmbientExists &&
+                    ((string)Field(form, "_installDescription")).Contains("轻量调节器"),
+                    ambient.Text + " / " + (string)Field(form, "_installDescription"));
+                Shot(form, Path.Combine(outDir, "14_solar_ambient_armed.png"));
+                ambient.PerformClick();
+                Pump(140);
+                Check("Ambient toggle: clicking again returns to the zero-background draft",
+                    !(bool)Field(form, "_ambientChoice") && ambient.Text == "关闭" &&
+                    !((SunThemeState)CallPrivate(form, "MakeDraft")).AmbientEnabled, ambient.Text);
                 Check("Language: a fresh profile starts in Chinese with no saved preference yet",
                     (UiLanguage)Field(form, "_language") == UiLanguage.Chinese &&
                     ReadString(languageKey, "Language") == null, "");
@@ -206,9 +225,10 @@ namespace SunTheme
                 Pump(200);
                 Check("Language: switching to English while installed updates dynamic installed state",
                     install.Text == "Schedule installed" &&
-                    ((string)Field(form, "_installDescription")).Contains("Saved in Windows Task Scheduler") &&
-                    modeSolar.Text == "Sunrise & sunset" && restore.Enabled &&
-                    ((string)Field(form, "_notice")) == null, install.Text);
+                      ((string)Field(form, "_installDescription")).Contains("Saved in Windows Task Scheduler") &&
+                      modeSolar.Text == "Sunrise & sunset" && restore.Enabled &&
+                      ambient.Text == "Off" && ambient.Enabled &&
+                      ((string)Field(form, "_notice")) == null, install.Text);
                 Shot(form, Path.Combine(outDir, "13_english_installed.png"));
                 langZh.PerformClick();
                 Pump(200);
@@ -223,6 +243,9 @@ namespace SunTheme
                     timeStart.Visible && timeEnd.Visible && locationLink.Visible == false &&
                     ((PlanPreview)Field(form, "_plan")).IsSolar == false && install.Text == "更新系统定时任务",
                     install.Text);
+                Check("Ambient toggle: disabled in custom-hours mode",
+                    !ambient.Enabled && ambient.Text == "仅日出日落" &&
+                    !((SunThemeState)CallPrivate(form, "MakeDraft")).AmbientEnabled, ambient.Text);
                 Shot(form, Path.Combine(outDir, "03_custom_edit.png"));
 
                 timeStart.Value = new DateTime(2000, 1, 1, 6, 30, 0);
@@ -296,8 +319,9 @@ namespace SunTheme
                     (UiLanguage)Field(form, "_language") == UiLanguage.English &&
                     install.Text == "Install Windows schedule" && modeSolar.Text == "Sunrise & sunset" &&
                     modeCustom.Text == "Custom hours" && restore.Text == "Restore original" &&
-                    light.Text == "Windows default light" &&
-                    ((string)Field(form, "_installDescription")).Contains("Set it once") &&
+                      light.Text == "Windows default light" &&
+                      ambient.Text == "Off" && ambient.Enabled &&
+                      ((string)Field(form, "_installDescription")).Contains("Set it once") &&
                     form.Text.StartsWith("SunTheme · Hand") &&
                     ReadString(languageKey, "Language") == "en", form.Text);
                 PlanPreview englishSolar = (PlanPreview)Field(form, "_plan");
@@ -306,13 +330,26 @@ namespace SunTheme
                     englishSolar.Markers[0].Label.StartsWith("Sunrise ") && englishSolar.Markers[1].Label.StartsWith("Sunset "),
                     englishSolar == null ? "no plan" : englishSolar.Markers[0].Label);
                 Shot(form, Path.Combine(outDir, "10_english_idle.png"));
+                ambient.PerformClick();
+                Pump(140);
+                Check("Ambient toggle: English armed state explains the light background adjuster",
+                    (bool)Field(form, "_ambientChoice") && ambient.Text == "On" &&
+                    ((string)Field(form, "_installDescription")).Contains("light adjuster") &&
+                    !scheduler.AmbientExists, ambient.Text + " / " + (string)Field(form, "_installDescription"));
+                Shot(form, Path.Combine(outDir, "15_english_ambient_armed.png"));
+                ambient.PerformClick();
+                Pump(140);
+                Check("Ambient toggle: English toggle can be turned back off before installing",
+                    !(bool)Field(form, "_ambientChoice") && ambient.Text == "Off" &&
+                    !scheduler.AmbientExists, ambient.Text);
 
                 modeCustom.PerformClick();
                 Pump(180);
                 PlanPreview englishCustom = (PlanPreview)Field(form, "_plan");
                 Check("Language: English custom tab shows English plan labels and controls",
-                    (UiLanguage)Field(form, "_language") == UiLanguage.English && timeStart.Visible &&
-                    englishCustom != null && !englishCustom.IsSolar &&
+                      (UiLanguage)Field(form, "_language") == UiLanguage.English && timeStart.Visible &&
+                      englishCustom != null && !englishCustom.IsSolar &&
+                      ambient.Text == "Solar only" && !ambient.Enabled &&
                     englishCustom.Markers[0].Label == "Light 06:30" &&
                     englishCustom.Markers[1].Label == "Dark 23:15" &&
                     englishCustom.NextKind == "Dark starts" &&
@@ -334,8 +371,9 @@ namespace SunTheme
                 Pump(220);
                 Check("Language: 中文 toggle switches back and remembers Chinese",
                     (UiLanguage)Field(form, "_language") == UiLanguage.Chinese &&
-                    install.Text == "写入系统定时任务" && modeSolar.Text == "日出日落" &&
-                    restore.Text == "恢复原设置" && light.Text == "改为 Windows 默认浅色" &&
+                      install.Text == "写入系统定时任务" && modeSolar.Text == "日出日落" &&
+                      ambient.Text == "关闭" && ambient.Enabled &&
+                      restore.Text == "恢复原设置" && light.Text == "改为 Windows 默认浅色" &&
                     form.Text.StartsWith("SunTheme · 把") &&
                     ReadString(languageKey, "Language") == "zh-CN", form.Text);
 

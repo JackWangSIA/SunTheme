@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -69,6 +70,7 @@ namespace SunTheme
         public StateStore Store { get { return _store; } }
         public ThemeService Theme { get { return _theme; } }
         public bool AnyInstalled { get { return _scheduler.AnyInstalled; } }
+        public string HostPath { get { return AmbientRuntime.GetHostPath(RunnerDirectory); } }
 
         public bool SavedMatches(SunThemeState draft)
         {
@@ -89,6 +91,10 @@ namespace SunTheme
         {
             bool en = language == UiLanguage.English;
             if (draft == null) throw new ArgumentNullException("draft");
+            if (draft.AmbientEnabled && draft.Mode != SunThemeMode.Solar)
+                throw new InvalidOperationException(en
+                    ? "All-display rhythm is available in sunrise/sunset mode only."
+                    : "全显示器调节仅在日出日落模式下可用。");
             if (draft.Mode == SunThemeMode.Solar)
             {
                 if (!draft.HasLocation)
@@ -115,10 +121,51 @@ namespace SunTheme
         public string Install(SunThemeState draft, DateTime now, UiLanguage language = UiLanguage.Chinese)
         {
             Validate(draft, language);
+            bool en = language == UiLanguage.English;
             SunThemeState next = draft.Clone();
             next.Backup = (Saved != null && Saved.Backup != null)
                 ? CloneBackup(Saved.Backup)
                 : _theme.CaptureBackup();
+            bool hadAmbient = Saved != null && Saved.AmbientEnabled && Saved.AmbientBackup != null;
+            bool wantAmbient = next.AmbientEnabled && next.Mode == SunThemeMode.Solar;
+            AmbientBackup restoreAmbient = null;
+            List<string> warnings = new List<string>();
+            string captureWarning;
+            if (wantAmbient)
+            {
+                if (hadAmbient)
+                {
+                    next.AmbientBackup = Saved.AmbientBackup.Clone();
+                }
+                else
+                {
+                    next.AmbientBackup = AmbientSupport.Capture(language, out captureWarning);
+                    if (!string.IsNullOrEmpty(captureWarning)) warnings.Add(captureWarning);
+                }
+            }
+            else
+            {
+                if (hadAmbient) restoreAmbient = Saved.AmbientBackup.Clone();
+                next.AmbientBackup = null;
+            }
+
+            if (wantAmbient)
+            {
+                try
+                {
+                    AmbientRuntime.CopyHost(Assembly.GetExecutingAssembly().Location, RunnerDirectory);
+                }
+                catch (Exception ex)
+                {
+                    if (hadAmbient)
+                    {
+                        try { AmbientRuntime.StartHost(HostPath); } catch { }
+                    }
+                    throw new InvalidOperationException(en
+                        ? "Could not prepare the all-display adjuster: " + ex.Message
+                        : "无法准备全显示器调节器：" + ex.Message, ex);
+                }
+            }
 
             Directory.CreateDirectory(RunnerDirectory);
             string kind = next.Mode == SunThemeMode.Custom ? "custom" : "solar";
@@ -129,6 +176,7 @@ namespace SunTheme
             File.WriteAllText(newRunner, script, new UTF8Encoding(true));
 
             bool registered = false;
+            bool ambientRegistered = false;
             try
             {
                 if (next.Mode == SunThemeMode.Custom)
@@ -155,6 +203,19 @@ namespace SunTheme
                 else
                     _scheduler.DeleteCustom();
 
+                if (wantAmbient)
+                {
+                    _scheduler.RegisterAmbient(HostPath);
+                    ambientRegistered = true;
+                }
+                else
+                {
+                    _scheduler.DeleteAmbient();
+                    AmbientRuntime.StopHost(HostPath);
+                    try { if (File.Exists(HostPath)) File.Delete(HostPath); } catch { }
+                    AmbientRuntime.DeleteLog();
+                }
+
                 _store.Save(next);
                 Saved = next.Clone();
                 CleanupOldRunners(newRunner);
@@ -172,50 +233,91 @@ namespace SunTheme
                     }
                     catch { }
                 }
+                if (ambientRegistered)
+                {
+                    try { _scheduler.DeleteAmbient(); } catch { }
+                }
+                if (hadAmbient)
+                {
+                    try { _scheduler.RegisterAmbient(HostPath); } catch { }
+                    try { AmbientRuntime.StartHost(HostPath); } catch { }
+                }
+                else if (wantAmbient)
+                {
+                    try { _scheduler.DeleteAmbient(); } catch { }
+                    try { if (File.Exists(HostPath)) File.Delete(HostPath); } catch { }
+                    AmbientRuntime.DeleteLog();
+                }
                 try { if (File.Exists(newRunner)) File.Delete(newRunner); } catch { }
                 try { _scheduler.Refresh(); } catch { }
                 throw;
             }
 
-            // Immediate one-time effect. If this fails, the schedule is still installed and will
-            // correct the appearance at its next trigger/logon; report that as a warning.
+            if (wantAmbient)
+            {
+                try { AmbientRuntime.StartHost(HostPath); }
+                catch (Exception ex)
+                {
+                    warnings.Add(en
+                        ? "The all-display adjuster could not be started now: " + ex.Message +
+                          " (it will start at the next sign-in)."
+                        : "全显示器调节器未能立即启动：" + ex.Message + "（下次登录时会自动启动）");
+                }
+            }
+            else if (restoreAmbient != null)
+            {
+                string restoreWarning = AmbientSupport.Restore(restoreAmbient, language);
+                if (!string.IsNullOrEmpty(restoreWarning)) warnings.Add(restoreWarning);
+            }
+
+            // Immediate one-time theme effect. If this fails, the schedule is still installed and
+            // will correct the appearance at the next trigger/logon; report that as a warning.
             try
             {
                 PlanPreview nowPlan = PlanBuilder.Build(now, next);
                 _theme.ApplyTheme(nowPlan.DesiredLight);
-                return null;
             }
             catch (Exception ex)
             {
-                if (language == UiLanguage.English)
-                    return "The Windows schedule was installed, but applying the theme now failed: " + ex.Message +
-                           " (it will retry at the next sign-in or switch time).";
-                return "定时任务已写入系统，但立即切换外观失败：" + ex.Message + "（下次登录或到点时会再次校准）";
+                warnings.Add(en
+                    ? "The Windows schedule was installed, but applying the theme now failed: " + ex.Message +
+                      " (it will retry at the next sign-in or switch time)."
+                    : "定时任务已写入系统，但立即切换外观失败：" + ex.Message + "（下次登录或到点时会再次校准）");
             }
+            return warnings.Count == 0 ? null : string.Join(" ", warnings.ToArray());
         }
 
         /// <summary>Removes every SunTheme task, restores the exact appearance from before install, clears state.</summary>
-        public void RestoreOriginal(UiLanguage language = UiLanguage.Chinese)
+        public string RestoreOriginal(UiLanguage language = UiLanguage.Chinese)
         {
             if (Saved == null || Saved.Backup == null)
                 throw new InvalidOperationException(language == UiLanguage.English
                     ? "No original settings backup is available." : "没有可用的原始设置备份。");
             ThemeBackup backup = Saved.Backup;
+            AmbientBackup ambient = Saved.AmbientBackup != null ? Saved.AmbientBackup.Clone() : null;
             _scheduler.DeleteAll();
+            AmbientRuntime.StopHost(HostPath);
+            string warning = AmbientSupport.Restore(ambient, language);
             _theme.RestoreBackup(backup);
             _store.Clear();
             Saved = null;
             CleanupAllRunners();
+            return warning;
         }
 
         /// <summary>Removes every SunTheme task, applies Windows' default light appearance, clears state.</summary>
-        public void RestoreDefaultLight()
+        public string RestoreDefaultLight(UiLanguage language = UiLanguage.Chinese)
         {
+            AmbientBackup ambient = Saved != null && Saved.AmbientBackup != null
+                ? Saved.AmbientBackup.Clone() : null;
             _scheduler.DeleteAll();
+            AmbientRuntime.StopHost(HostPath);
+            string warning = AmbientSupport.Restore(ambient, language);
             _theme.ApplyTheme(true);
             _store.Clear();
             Saved = null;
             CleanupAllRunners();
+            return warning;
         }
 
         private static ThemeBackup CloneBackup(ThemeBackup backup)

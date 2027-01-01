@@ -8,7 +8,7 @@ namespace SunTheme
     internal sealed class StateStore
     {
         public const string DefaultSubKey = @"Software\SunTheme";
-        private const int Version = 2;
+        private const int Version = 3;
         private readonly string _subKey;
 
         public StateStore() : this(DefaultSubKey) { }
@@ -23,7 +23,8 @@ namespace SunTheme
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(_subKey, false))
             {
                 if (key == null) return null;
-                if (ReadInt(key, "Version", 0) != Version) return null;
+                int version = ReadInt(key, "Version", 0);
+                if (version != 2 && version != Version) return null;
                 SunThemeState state = new SunThemeState();
                 string mode = key.GetValue("Mode") as string;
                 state.Mode = string.Equals(mode, "Custom", StringComparison.OrdinalIgnoreCase)
@@ -54,6 +55,12 @@ namespace SunTheme
                         Value = ReadInt(key, "BackupSystemValue", 0)
                     };
                 }
+                bool ambientEnabled = ReadInt(key, "AmbientEnabled", 0) != 0;
+                if (ReadInt(key, "HasAmbientBackup", 0) != 0)
+                {
+                    state.AmbientBackup = ReadAmbientBackup(key);
+                }
+                state.AmbientEnabled = ambientEnabled && state.AmbientBackup != null && state.AmbientBackup.Captured;
                 return state;
             }
         }
@@ -70,6 +77,8 @@ namespace SunTheme
                 key.SetValue("LocationName", state.LocationName ?? "", RegistryValueKind.String);
                 key.SetValue("LightStartMinutes", state.LightStartMinutes, RegistryValueKind.DWord);
                 key.SetValue("LightEndMinutes", state.LightEndMinutes, RegistryValueKind.DWord);
+                key.SetValue("AmbientEnabled", state.AmbientEnabled ? 1 : 0, RegistryValueKind.DWord);
+                DeleteAmbientValues(key);
                 if (state.Backup != null)
                 {
                     key.SetValue("HasBackup", 1, RegistryValueKind.DWord);
@@ -85,6 +94,36 @@ namespace SunTheme
                     key.DeleteValue("BackupAppsValue", false);
                     key.DeleteValue("BackupSystemExists", false);
                     key.DeleteValue("BackupSystemValue", false);
+                }
+
+                if (state.AmbientBackup != null)
+                {
+                    key.SetValue("HasAmbientBackup", 1, RegistryValueKind.DWord);
+                    key.SetValue("AmbientMonitorCount", state.AmbientBackup.Monitors.Count, RegistryValueKind.DWord);
+                    for (int i = 0; i < state.AmbientBackup.Monitors.Count; i++)
+                    {
+                        MonitorBackup monitor = state.AmbientBackup.Monitors[i];
+                        string prefix = "AmbientMonitor" + i.ToString(CultureInfo.InvariantCulture);
+                        key.SetValue(prefix + "Device", monitor.Device ?? "", RegistryValueKind.String);
+                        key.SetValue(prefix + "Description", monitor.Description ?? "", RegistryValueKind.String);
+                        key.SetValue(prefix + "BrightnessSupported", monitor.BrightnessSupported ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "Brightness", monitor.Brightness, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "MinBrightness", monitor.MinBrightness, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "MaxBrightness", monitor.MaxBrightness, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "ContrastSupported", monitor.ContrastSupported ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "Contrast", monitor.Contrast, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "MinContrast", monitor.MinContrast, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "MaxContrast", monitor.MaxContrast, RegistryValueKind.DWord);
+                    }
+                    key.SetValue("AmbientRecordCount", state.AmbientBackup.Records.Count, RegistryValueKind.DWord);
+                    for (int i = 0; i < state.AmbientBackup.Records.Count; i++)
+                    {
+                        NightLightRecordBackup record = state.AmbientBackup.Records[i];
+                        string prefix = "AmbientRecord" + i.ToString(CultureInfo.InvariantCulture);
+                        key.SetValue(prefix + "KeyPath", record.KeyPath ?? "", RegistryValueKind.String);
+                        key.SetValue(prefix + "IsState", record.IsState ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(prefix + "Data", record.DataBase64 ?? "", RegistryValueKind.String);
+                    }
                 }
             }
         }
@@ -119,6 +158,61 @@ namespace SunTheme
             if (value < min) return min;
             if (value > max) return max;
             return value;
+        }
+
+        private static String ReadString(RegistryKey key, string name, string fallback)
+        {
+            object raw = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (raw == null) return fallback;
+            return raw as string ?? Convert.ToString(raw, CultureInfo.InvariantCulture);
+        }
+
+        private static AmbientBackup ReadAmbientBackup(RegistryKey key)
+        {
+            AmbientBackup backup = new AmbientBackup();
+            int monitorCount = Clamp(ReadInt(key, "AmbientMonitorCount", 0), 0, 64);
+            for (int i = 0; i < monitorCount; i++)
+            {
+                string prefix = "AmbientMonitor" + i.ToString(CultureInfo.InvariantCulture);
+                MonitorBackup monitor = new MonitorBackup();
+                monitor.Device = ReadString(key, prefix + "Device", "");
+                monitor.Description = ReadString(key, prefix + "Description", "");
+                monitor.BrightnessSupported = ReadInt(key, prefix + "BrightnessSupported", 0) != 0;
+                monitor.Brightness = ReadInt(key, prefix + "Brightness", 0);
+                monitor.MinBrightness = ReadInt(key, prefix + "MinBrightness", 0);
+                monitor.MaxBrightness = ReadInt(key, prefix + "MaxBrightness", 100);
+                monitor.ContrastSupported = ReadInt(key, prefix + "ContrastSupported", 0) != 0;
+                monitor.Contrast = ReadInt(key, prefix + "Contrast", 0);
+                monitor.MinContrast = ReadInt(key, prefix + "MinContrast", 0);
+                monitor.MaxContrast = ReadInt(key, prefix + "MaxContrast", 100);
+                backup.Monitors.Add(monitor);
+            }
+            int recordCount = Clamp(ReadInt(key, "AmbientRecordCount", 0), 0, 64);
+            for (int i = 0; i < recordCount; i++)
+            {
+                string prefix = "AmbientRecord" + i.ToString(CultureInfo.InvariantCulture);
+                NightLightRecordBackup record = new NightLightRecordBackup();
+                record.KeyPath = ReadString(key, prefix + "KeyPath", "");
+                record.IsState = ReadInt(key, prefix + "IsState", 0) != 0;
+                record.DataBase64 = ReadString(key, prefix + "Data", "");
+                if (record.KeyPath.Length > 0 && record.DataBase64.Length > 0) backup.Records.Add(record);
+            }
+            backup.Captured = backup.Monitors.Count > 0 || backup.Records.Count > 0;
+            return backup;
+        }
+
+        private static void DeleteAmbientValues(RegistryKey key)
+        {
+            string[] names = key.GetValueNames();
+            foreach (string name in names)
+            {
+                if (name.StartsWith("AmbientMonitor", StringComparison.Ordinal) ||
+                    name.StartsWith("AmbientRecord", StringComparison.Ordinal) ||
+                    name == "HasAmbientBackup")
+                {
+                    key.DeleteValue(name, false);
+                }
+            }
         }
     }
 }

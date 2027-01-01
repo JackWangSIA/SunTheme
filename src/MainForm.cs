@@ -69,7 +69,7 @@ namespace SunTheme
 
         // ---------- Logical layout (96-DPI pixels, scaled by _scale) ----------
         private const float WinW = 560f;
-        private const float WinH = 818f;
+        private const float WinH = 916f;
         private const float HeroX = 24f;
         private const float HeroY = 50f;
         private const float HeroW = 512f;
@@ -79,23 +79,25 @@ namespace SunTheme
         private const float SegY = 288f;
         private const float OptionsY = 342f;
         private const float OptionsH = 100f;
-        private const float InstallY = 454f;
-        private const float DescY = 514f;
-        private const float InfoY = 538f;
+        private const float AmbientY = 450f;
+        private const float AmbientH = 92f;
+        private const float InstallY = 552f;
+        private const float DescY = 612f;
+        private const float InfoY = 636f;
         private const float InfoH = 86f;
-        private const float StopHeadY = 636f;
+        private const float StopHeadY = 734f;
         private const float StopCardX = 24f;
-        private const float StopCardY = 662f;
+        private const float StopCardY = 760f;
         private const float StopCardW = 512f;
         private const float StopCardH = 116f;
-        private const float StopRow1Y = 675f;
-        private const float StopRow2Y = 723f;
+        private const float StopRow1Y = 773f;
+        private const float StopRow2Y = 821f;
         private const float StopRowH = 40f;
         private const float StopBtnX = 42f;
         private const float StopBtnW = 214f;
         private const float StopTextX = 270f;
         private const float StopTextW = 246f;
-        private const float FooterY = 790f;
+        private const float FooterY = 888f;
 
         private readonly ScheduleInstaller _installer;
         private readonly ThemeService _theme;
@@ -117,6 +119,7 @@ namespace SunTheme
         private Font _fStopBtn, _fStopTitle, _fStopDesc, _fFooter, _fInput, _fInfoTitle, _fLang;
 
         private FlatButton _btnInstall, _btnRestore, _btnLight, _btnClose, _btnMin;
+        private FlatButton _btnAmbient;
         private FlatButton _btnModeSolar, _btnModeCustom;
         private FlatButton _btnLangZh, _btnLangEn;
         private LinkButton _btnLocation;
@@ -130,6 +133,7 @@ namespace SunTheme
         private string _locationName = "";
         private int _startMinutes = 7 * 60;
         private int _endMinutes = 22 * 60;
+        private bool _ambientChoice;
 
         private ThemeSnapshot _snapshot;
         private PlanPreview _plan;
@@ -161,6 +165,7 @@ namespace SunTheme
                 _locationName = saved.LocationName ?? "";
                 _startMinutes = saved.LightStartMinutes;
                 _endMinutes = saved.LightEndMinutes;
+                _ambientChoice = saved.AmbientEnabled;
             }
 
             // If Task Scheduler has exactly one of our tasks, start the controls on that mode.
@@ -239,6 +244,7 @@ namespace SunTheme
             draft.LocationName = _locationName ?? "";
             draft.LightStartMinutes = _startMinutes;
             draft.LightEndMinutes = _endMinutes;
+            draft.AmbientEnabled = _mode == SunThemeMode.Solar && _ambientChoice;
             return draft;
         }
 
@@ -342,6 +348,26 @@ namespace SunTheme
             _btnLocation.AccessibleName = T("更改位置", "Change location");
             _btnLocation.Click += OnLocationLinkClicked;
 
+            _btnAmbient = new FlatButton();
+            _btnAmbient.SurfaceColor = Card;
+            _btnAmbient.Font = _fInfoTitle;
+            _btnAmbient.GlyphSize = S(13f);
+            _btnAmbient.IconGap = S(5f);
+            _btnAmbient.CornerRadius = S(10f);
+            _btnAmbient.BorderWidth = Math.Max(1f, S(1f));
+            _btnAmbient.NormalFill = SecondaryFill;
+            _btnAmbient.HoverFill = SecondaryHover;
+            _btnAmbient.PressedFill = SecondaryPressed;
+            _btnAmbient.DisabledFill = SecondaryDisabledFill;
+            _btnAmbient.NormalTextColor = InkSoft;
+            _btnAmbient.DisabledTextColor = InkGhost;
+            _btnAmbient.BorderColor = SecondaryBorder;
+            _btnAmbient.HoverBorderColor = Color.FromArgb(0xCF, 0xC3, 0xB1);
+            _btnAmbient.DisabledBorderColor = SecondaryDisabledBorder;
+            _btnAmbient.AccessibleRole = AccessibleRole.CheckButton;
+            _btnAmbient.TabIndex = 12;
+            _btnAmbient.Click += OnAmbientClicked;
+
             _timeStart = CreateTimePicker(T("浅色时段开始时间", "Light hours start time"));
             _timeEnd = CreateTimePicker(T("浅色时段结束时间", "Light hours end time"));
             _timeStart.ValueChanged += OnTimeChanged;
@@ -399,6 +425,7 @@ namespace SunTheme
             Controls.Add(_btnLight);
             Controls.Add(_btnModeSolar);
             Controls.Add(_btnModeCustom);
+            Controls.Add(_btnAmbient);
             Controls.Add(_btnLocation);
             Controls.Add(_timeStart);
             Controls.Add(_timeEnd);
@@ -447,6 +474,10 @@ namespace SunTheme
                 "Remove SunTheme's Windows tasks and apply the Windows default light look"));
             _tips.SetToolTip(_btnLangZh, T("切换为中文界面", "Use Chinese"));
             _tips.SetToolTip(_btnLangEn, T("切换为英文界面", "Use English"));
+            _btnAmbient.AccessibleName = T("所有显示器调节", "All-display rhythm");
+            _tips.SetToolTip(_btnAmbient, T(
+                "跟随日出日落同步调节所有显示器：亮度 35–60%、对比度 75，并用 Windows 夜览调节色温。开启后需要一个轻量后台调节器。",
+                "Follow the sun to set every monitor's brightness (35–60%) and contrast (75) and Windows Night Light. This needs a light background adjuster."));
             _btnRestore.Invalidate();
             _btnLight.Invalidate();
             _btnModeSolar.Invalidate();
@@ -550,6 +581,7 @@ namespace SunTheme
             _btnLight.SetBounds(SI(StopBtnX), SI(StopRow2Y), SI(StopBtnW), SI(StopRowH));
             _btnModeSolar.SetBounds(SI(29f), SI(293f), SI(246f), SI(34f));
             _btnModeCustom.SetBounds(SI(285f), SI(293f), SI(246f), SI(34f));
+            _btnAmbient.SetBounds(SI(410f), SI(AmbientY + 10f), SI(108f), SI(30f));
             _timeStart.SetBounds(SI(44f), SI(OptionsY + 31f), SI(229f), SI(32f));
             _timeEnd.SetBounds(SI(285f), SI(OptionsY + 31f), SI(229f), SI(32f));
             _btnLangZh.SetBounds(SI(373f), SI(15f), SI(40f), SI(20f));
@@ -691,6 +723,14 @@ namespace SunTheme
             EditLocation();
         }
 
+        private void OnAmbientClicked(object sender, EventArgs e)
+        {
+            if (_mode != SunThemeMode.Solar) return;
+            _ambientChoice = !_ambientChoice;
+            _notice = null;
+            UpdateUi(DateTime.Now);
+        }
+
         private bool EditLocation()
         {
             _notice = null;
@@ -787,8 +827,8 @@ namespace SunTheme
             UpdateUi(DateTime.Now);
             if (warning != null)
             {
-                SetNotice(T("定时任务已写入系统，但当前外观未能立即切换",
-                    "Schedule installed, but the theme could not be applied right now"));
+                SetNotice(T("定时任务已写入系统，有需要注意的事项",
+                    "Schedule installed with something to note"));
                 ShowWarning("SunTheme", warning, true);
             }
             else
@@ -803,7 +843,15 @@ namespace SunTheme
             LastUiError = null;
             try
             {
-                _installer.RestoreOriginal(_language);
+                string warning = _installer.RestoreOriginal(_language);
+                UpdateUi(DateTime.Now);
+                if (!string.IsNullOrEmpty(warning))
+                {
+                    SetNotice(T("已移除定时任务，但部分显示器设置未能恢复",
+                        "Schedule removed, but some display settings were not restored"));
+                    ShowWarning("SunTheme", warning, true);
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -813,7 +861,6 @@ namespace SunTheme
                     "Could not restore the original settings:\n\n" + ex.Message), true);
                 return;
             }
-            UpdateUi(DateTime.Now);
             SetNotice(T("已移除定时任务，并恢复启用前的设置",
                 "Windows schedule removed · Original settings restored"));
         }
@@ -823,7 +870,15 @@ namespace SunTheme
             LastUiError = null;
             try
             {
-                _installer.RestoreDefaultLight();
+                string warning = _installer.RestoreDefaultLight(_language);
+                UpdateUi(DateTime.Now);
+                if (!string.IsNullOrEmpty(warning))
+                {
+                    SetNotice(T("已移除定时任务，但部分显示器设置未能恢复",
+                        "Schedule removed, but some display settings were not restored"));
+                    ShowWarning("SunTheme", warning, true);
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -833,7 +888,6 @@ namespace SunTheme
                     "Could not apply the Windows default light mode:\n\n" + ex.Message), true);
                 return;
             }
-            UpdateUi(DateTime.Now);
             SetNotice(T("已移除定时任务，并设为 Windows 默认浅色",
                 "Windows schedule removed · Windows default light applied"));
         }
@@ -886,6 +940,7 @@ namespace SunTheme
             bool installed = _installer.AnyInstalled;
             bool matched = installed && _installer.SavedMatches(draft) && _plan != null && _plan.Valid;
             bool locatingInstall = _mode == SunThemeMode.Solar && _locating && !HasLocationDraft;
+            bool runningAmbient = _installer.Saved != null && _installer.Saved.AmbientEnabled;
 
             // ---- Install/update button ----
             string installText;
@@ -930,6 +985,28 @@ namespace SunTheme
             StyleLanguageButton(_btnLangZh, _language == UiLanguage.Chinese);
             StyleLanguageButton(_btnLangEn, _language == UiLanguage.English);
 
+            // ---- All-display rhythm toggle (draft; applies on Install) ----
+            bool solarMode = _mode == SunThemeMode.Solar;
+            bool ambientOn = solarMode && _ambientChoice;
+            _btnAmbient.Enabled = solarMode;
+            _btnAmbient.Text = solarMode ? (ambientOn ? T("开启", "On") : T("关闭", "Off"))
+                : T("仅日出日落", "Solar only");
+            _btnAmbient.Glyph = ambientOn ? ButtonGlyph.Check : ButtonGlyph.None;
+            _btnAmbient.NormalFill = ambientOn ? SuccessBg : SecondaryFill;
+            _btnAmbient.HoverFill = ambientOn ? Color.FromArgb(0xDD, 0xEA, 0xDF) : SecondaryHover;
+            _btnAmbient.PressedFill = ambientOn ? Color.FromArgb(0xD2, 0xE3, 0xD5) : SecondaryPressed;
+            _btnAmbient.NormalTextColor = ambientOn ? Success : InkSoft;
+            _btnAmbient.BorderColor = ambientOn ? Color.FromArgb(0xC8, 0xDC, 0xC8) : SecondaryBorder;
+            _btnAmbient.HoverBorderColor = ambientOn ? Color.FromArgb(0xB8, 0xD0, 0xBA) : Color.FromArgb(0xCF, 0xC3, 0xB1);
+            _btnAmbient.DisabledFill = SecondaryDisabledFill;
+            _btnAmbient.DisabledTextColor = InkGhost;
+            _btnAmbient.DisabledBorderColor = SecondaryDisabledBorder;
+            _btnAmbient.AccessibleName = !solarMode
+                ? T("全显示器调节仅支持日出日落模式，当前不可用", "All-display rhythm is available in sunrise/sunset mode only")
+                : (ambientOn ? T("所有显示器调节：已选择开启，点击关闭", "All-display rhythm: selected on; activate to turn off")
+                    : T("所有显示器调节：关闭，点击开启", "All-display rhythm: off; activate to turn on"));
+            _btnAmbient.Invalidate();
+
             // ---- Time pickers ----
             bool custom = _mode == SunThemeMode.Custom;
             if (_timeStart.Visible != custom) _timeStart.Visible = custom;
@@ -965,11 +1042,23 @@ namespace SunTheme
                 _installDescription = T("正在通过 IP 粗略定位所在城市，仅用于计算日出与日落时间",
                     "Finding your city from your IP address (for sunrise and sunset times only)");
             else if (!installed)
-                _installDescription = T("只需设置一次：到点由 Windows 自动切换，无需后台运行。",
-                    "Set it once — Windows switches on time, no background app needed.");
+            {
+                if (solarMode && _ambientChoice)
+                    _installDescription = T("写入后：主题由 Windows 切换；亮度与夜览由轻量调节器每 8 秒调节。",
+                        "After install: Windows theme + light adjuster for brightness/Night Light.");
+                else
+                    _installDescription = T("只需设置一次：到点由 Windows 自动切换，无需后台运行。",
+                        "Set it once — Windows switches on time, no background app needed.");
+            }
             else if (matched)
-                _installDescription = T("已写入 Windows 任务计划程序；本程序现在可以关闭并删除。",
-                    "Saved in Windows Task Scheduler. You can now close and delete this app.");
+            {
+                if (runningAmbient)
+                    _installDescription = T("全显示器调节正在后台运行；本程序现在可以关闭并删除。",
+                        "All-display rhythm is running in the background. You can now close and delete this app.");
+                else
+                    _installDescription = T("已写入 Windows 任务计划程序；本程序现在可以关闭并删除。",
+                        "Saved in Windows Task Scheduler. You can now close and delete this app.");
+            }
             else
                 _installDescription = T("当前设置尚未写入；点击“更新系统定时任务”后生效（原任务仍在运行）。",
                     "Not applied yet. Click “Update Windows schedule” (the old schedule still runs).");
@@ -1029,6 +1118,7 @@ namespace SunTheme
             DrawHero(g, now);
             DrawingUtil.FillRounded(g, R(24f, SegY, 512f, 44f), S(16f), SegmentBg);
             DrawOptionsCard(g);
+            DrawAmbientCard(g);
             DrawInstallDescription(g);
             DrawInfoCard(g);
             DrawStopHeading(g);
@@ -1519,6 +1609,39 @@ namespace SunTheme
             }
         }
 
+        private void DrawAmbientCard(Graphics g)
+        {
+            bool solar = _mode == SunThemeMode.Solar;
+            RectangleF card = R(24f, AmbientY, 512f, AmbientH);
+            DrawingUtil.FillRounded(g, card, S(20f), Card);
+            DrawCardBorder(g, card, S(20f));
+            TextRenderer.DrawText(g, T("所有显示器调节", "All-display rhythm"), _fFieldLabel,
+                new Rectangle(SI(44f), SI(AmbientY + 10f), SI(330f), SI(21f)), solar ? Ink : InkFaint,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            string line1, line2;
+            if (solar)
+            {
+                line1 = T("亮度 35–60% · 对比度 75 · Windows 夜览 3800–6500K",
+                    "Brightness 35–60% · Contrast 75 · Windows Night Light 3800–6500K");
+                line2 = T("开启后需轻量后台调节器（每 8 秒检查）；显示器需支持 DDC/CI。",
+                    "Needs a light background adjuster (8s checks) · DDC/CI monitors required.");
+            }
+            else
+            {
+                line1 = T("仅日出日落模式提供；自定义时段只切换 Windows 主题。",
+                    "Available in sunrise/sunset mode only; custom hours switches the theme only.");
+                line2 = T("切回“日出日落”即可启用亮度、对比度与夜览调节。",
+                    "Switch back to Sunrise & sunset to enable brightness, contrast and Night Light.");
+            }
+            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
+                                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+            TextRenderer.DrawText(g, line1, _fHint,
+                new Rectangle(SI(44f), SI(AmbientY + 43f), SI(472f), SI(18f)), InkSoft, flags);
+            TextRenderer.DrawText(g, line2, _fHint,
+                new Rectangle(SI(44f), SI(AmbientY + 62f), SI(472f), SI(18f)), InkFaint, flags);
+        }
+
         private static void DrawPin(Graphics g, RectangleF b, Color color, Color hole)
         {
             float r = b.Width * 0.36f;
@@ -1561,10 +1684,28 @@ namespace SunTheme
                 T("到点没开机？不用管", "PC off at switch time?"),
                 T("下次开机并登录后，会自动切到当时该用的浅色或深色。",
                     "Next time you turn on and sign in, it sets the mode that fits then."));
-            DrawInfoRow(g, S(InfoY + 47f), ButtonGlyph.Check,
-                T("用一次就能删掉", "Use it once, then delete it"),
-                T("没有后台常驻程序，不占电脑性能，也不会拖慢电脑。",
-                    "No background app stays running, so it won't slow down your PC."));
+            bool ambientEnabled = _installer.Saved != null && _installer.Saved.AmbientEnabled;
+            if (ambientEnabled)
+            {
+                DrawInfoRow(g, S(InfoY + 47f), ButtonGlyph.Clock,
+                    T("全显示器调节已启用", "All-display rhythm is enabled"),
+                    T("轻量调节器每 8 秒检查一次；关闭该功能并写入后自动移除。",
+                        "A light adjuster checks every 8s; turn the feature off and update to remove it."));
+            }
+            else if (_mode == SunThemeMode.Solar && _ambientChoice)
+            {
+                DrawInfoRow(g, S(InfoY + 47f), ButtonGlyph.Clock,
+                    T("全显示器调节需要轻量后台调节器", "All-display rhythm needs a background adjuster"),
+                    T("写入后随登录启动；关闭该功能并更新后自动移除。",
+                        "Starts at sign-in after install; turn it off and update to remove."));
+            }
+            else
+            {
+                DrawInfoRow(g, S(InfoY + 47f), ButtonGlyph.Check,
+                    T("用一次就能删掉", "Use it once, then delete it"),
+                    T("没有后台常驻程序，不占电脑性能，也不会拖慢电脑。",
+                        "No background app stays running, so it won't slow down your PC."));
+            }
         }
 
         private void DrawInfoRow(Graphics g, float titleTop, ButtonGlyph glyph, string title, string detail)
@@ -1599,6 +1740,7 @@ namespace SunTheme
             DrawCardBorder(g, card, S(20f));
 
             ThemeBackup backup = _installer.Saved != null ? _installer.Saved.Backup : null;
+            bool ambientBackup = _installer.Saved != null && _installer.Saved.AmbientBackup != null;
             string title, detail;
             if (backup != null)
             {
@@ -1616,7 +1758,9 @@ namespace SunTheme
                     summary = T("应用" + appsText + " · 系统" + sysText, "Apps " + appsText + " · System " + sysText);
                 }
                 title = T("启用前：", "Before: ") + summary;
-                detail = T("恢复原来的应用与系统外观", "Restore the original app + system look");
+                detail = ambientBackup
+                    ? T("恢复主题、亮度、对比度与夜览", "Restore theme, brightness, contrast & Night Light")
+                    : T("恢复原来的应用与系统外观", "Restore the original app + system look");
             }
             else
             {
@@ -1625,7 +1769,8 @@ namespace SunTheme
             }
             DrawStopText(g, StopRow1Y, title, detail, backup != null);
             DrawStopText(g, StopRow2Y, T("Windows 默认浅色外观", "Windows default light"),
-                T("移除定时任务，并把应用与系统设为浅色", "Remove the schedule and switch to light"), true);
+                ambientBackup ? T("移除任务，恢复显示器设置并设为浅色", "Remove tasks, restore displays, use light")
+                    : T("移除定时任务，并把应用与系统设为浅色", "Remove the schedule and switch to light"), true);
         }
 
         private void DrawStopText(Graphics g, float rowY, string title, string detail, bool available)
@@ -1659,8 +1804,19 @@ namespace SunTheme
             }
             else
             {
-                TextRenderer.DrawText(g, T("写入后无需后台运行 · 本程序可以关闭并删除",
-                    "No background app · Close and delete this app after setup"), _fFooter,
+                bool ambientEnabled = _installer.Saved != null && _installer.Saved.AmbientEnabled;
+                bool ambientDraft = _mode == SunThemeMode.Solar && _ambientChoice;
+                string footer;
+                if (ambientEnabled)
+                    footer = T("全显示器调节由轻量后台调节器执行 · 其余由 Windows 执行",
+                        "All-display rhythm runs in a light background adjuster · Windows handles the rest");
+                else if (ambientDraft)
+                    footer = T("开启全显示器调节后需保留轻量后台调节器 · 关闭后自动移除",
+                        "All-display rhythm needs a light background adjuster · turn it off to remove");
+                else
+                    footer = T("写入后无需后台运行 · 本程序可以关闭并删除",
+                        "No background app · Close and delete this app after setup");
+                TextRenderer.DrawText(g, footer, _fFooter,
                     new Rectangle(0, (int)top, Width, SI(18f)), InkFaint,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);

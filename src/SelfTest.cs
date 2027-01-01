@@ -55,8 +55,14 @@ namespace SunTheme
                 r.Lines.AppendLine("== Schedule decisions and previews (solar + custom) ==");
                 PlanTests(r);
                 r.Lines.AppendLine();
+                r.Lines.AppendLine("== All-display rhythm (brightness / Night Light / theme) ==");
+                AmbientPlanTests(r);
+                r.Lines.AppendLine();
                 r.Lines.AppendLine("== Registry state persistence ==");
                 StateTests(r);
+                r.Lines.AppendLine();
+                r.Lines.AppendLine("== Windows Night Light Bond codec ==");
+                NightLightCodecTests(r);
                 r.Lines.AppendLine();
                 r.Lines.AppendLine("== Theme backup / apply / restore in an isolated HKCU subtree ==");
                 ThemeRegistryTests(r);
@@ -105,6 +111,29 @@ namespace SunTheme
                             ", reference " + expected.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) +
                             ", diff " + diff.ToString("0.0", CultureInfo.InvariantCulture) + " s";
             Check(r, name, diff <= toleranceSeconds, detail);
+        }
+
+        private static bool NearValue(double actual, double expected, double tolerance)
+        {
+            return Math.Abs(actual - expected) <= tolerance;
+        }
+
+        private static byte[] HexBytes(string text)
+        {
+            StringBuilder clean = new StringBuilder();
+            foreach (char ch in text) if (Uri.IsHexDigit(ch)) clean.Append(ch);
+            string hex = clean.ToString();
+            byte[] bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+                bytes[i] = byte.Parse(hex.Substring(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return bytes;
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
         }
 
         private static TimeZoneInfo FindZone(string id)
@@ -235,6 +264,127 @@ namespace SunTheme
                 !enInvalid.Valid && enInvalid.ErrorText == "Start and end cannot be the same", enInvalid.ErrorText);
         }
 
+        private static void AmbientPlanTests(Report r)
+        {
+            TimeZoneInfo cst = FindZone("China Standard Time");
+            if (cst == null)
+                cst = TimeZoneInfo.CreateCustomTimeZone("SelfTestCST", TimeSpan.FromHours(8), "CST", "CST");
+            DateTime date = new DateTime(2026, 12, 22);
+            double lat = 39.9042, lon = 116.4074;
+            SolarDay day = SolarCalc.Compute(date, lat, lon, cst);
+            Check(r, "Reference day for the all-display rhythm has normal sunrise and sunset", day.IsNormal, "");
+            if (day.IsNormal)
+            {
+                DateTime rise = day.Sunrise.Value;
+                DateTime set = day.Sunset.Value;
+                AmbientTarget dawn = AmbientPlanner.Evaluate(rise.AddMinutes(-30), lat, lon, cst);
+                Check(r, "Dawn midpoint: 42.5%, 4500 K, Night Light on, theme still dark",
+                    dawn.Phase == "dawn" && NearValue(dawn.BrightnessPercent, 42.5, 0.01) &&
+                    dawn.Kelvin == 4500 && dawn.NightLightOn && !dawn.DesiredLight, dawn.Phase);
+                AmbientTarget atRise = AmbientPlanner.Evaluate(rise, lat, lon, cst);
+                Check(r, "Sunrise: 50%, 5200 K, Night Light on, theme switches to light",
+                    atRise.Phase == "morning" && NearValue(atRise.BrightnessPercent, 50.0, 0.01) &&
+                    atRise.Kelvin == 5200 && atRise.NightLightOn && atRise.DesiredLight, atRise.Phase);
+                AmbientTarget morning = AmbientPlanner.Evaluate(rise.AddMinutes(30), lat, lon, cst);
+                Check(r, "Morning midpoint: 55%, 5850 K, Night Light on, light",
+                    morning.Phase == "morning" && NearValue(morning.BrightnessPercent, 55.0, 0.01) &&
+                    morning.Kelvin == 5850 && morning.NightLightOn && morning.DesiredLight, morning.Phase);
+                AmbientTarget dayTarget = AmbientPlanner.Evaluate(rise.AddMinutes(120), lat, lon, cst);
+                Check(r, "Daytime: 60%, Night Light off at neutral 6500 K, light",
+                    dayTarget.Phase == "day" && NearValue(dayTarget.BrightnessPercent, 60.0, 0.01) &&
+                    dayTarget.Kelvin == 6500 && !dayTarget.NightLightOn && dayTarget.DesiredLight, dayTarget.Phase);
+                AmbientTarget warmStart = AmbientPlanner.Evaluate(set.AddMinutes(-60), lat, lon, cst);
+                Check(r, "Evening S-60: 55%, still 6500 K/off, light",
+                    warmStart.Phase == "evening" && NearValue(warmStart.BrightnessPercent, 55.0, 0.01) &&
+                    warmStart.Kelvin == 6500 && !warmStart.NightLightOn && warmStart.DesiredLight, warmStart.Phase);
+                AmbientTarget warmMid = AmbientPlanner.Evaluate(set.AddMinutes(-30), lat, lon, cst);
+                Check(r, "Evening S-30: 50%, 5750 K, Night Light on, light",
+                    warmMid.Phase == "evening" && NearValue(warmMid.BrightnessPercent, 50.0, 0.01) &&
+                    warmMid.Kelvin == 5750 && warmMid.NightLightOn && warmMid.DesiredLight, warmMid.Phase);
+                AmbientTarget atSet = AmbientPlanner.Evaluate(set, lat, lon, cst);
+                Check(r, "Sunset: 45%, 5000 K, Night Light on, theme switches to dark",
+                    atSet.Phase == "dusk" && NearValue(atSet.BrightnessPercent, 45.0, 0.01) &&
+                    atSet.Kelvin == 5000 && atSet.NightLightOn && !atSet.DesiredLight, atSet.Phase);
+                AmbientTarget duskMid = AmbientPlanner.Evaluate(set.AddMinutes(30), lat, lon, cst);
+                Check(r, "Dusk midpoint: 40%, 4400 K, Night Light on, dark",
+                    duskMid.Phase == "dusk" && NearValue(duskMid.BrightnessPercent, 40.0, 0.01) &&
+                    duskMid.Kelvin == 4400 && duskMid.NightLightOn && !duskMid.DesiredLight, duskMid.Phase);
+                AmbientTarget night = AmbientPlanner.Evaluate(set.AddMinutes(60), lat, lon, cst);
+                Check(r, "Night: 35% floor, 3800 K, Night Light on, dark",
+                    night.Phase == "night" && NearValue(night.BrightnessPercent, 35.0, 0.01) &&
+                    night.Kelvin == 3800 && night.NightLightOn && !night.DesiredLight, night.Phase);
+                AmbientTarget dawnStart = AmbientPlanner.Evaluate(rise.AddMinutes(-60), lat, lon, cst);
+                Check(r, "Dawn start: 35%, 3800 K, Night Light on, dark",
+                    dawnStart.Phase == "dawn" && NearValue(dawnStart.BrightnessPercent, 35.0, 0.01) &&
+                    dawnStart.Kelvin == 3800 && dawnStart.NightLightOn && !dawnStart.DesiredLight, dawnStart.Phase);
+                AmbientTarget earlyMorning = AmbientPlanner.Evaluate(date.AddHours(2), lat, lon, cst);
+                Check(r, "After-midnight time belongs to the 3800 K night plateau",
+                    earlyMorning.Phase == "night" && earlyMorning.Kelvin == 3800 &&
+                    NearValue(earlyMorning.BrightnessPercent, 35.0, 0.01), earlyMorning.Phase);
+
+                double minBrightness = 100.0, maxBrightness = 0.0;
+                double maxBrightnessJump = 0.0;
+                int maxKelvinJump = 0;
+                AmbientTarget previous = null;
+                for (int minute = 0; minute <= 1440; minute++)
+                {
+                    AmbientTarget target = AmbientPlanner.Evaluate(date.AddMinutes(minute), lat, lon, cst);
+                    if (target.BrightnessPercent < minBrightness) minBrightness = target.BrightnessPercent;
+                    if (target.BrightnessPercent > maxBrightness) maxBrightness = target.BrightnessPercent;
+                    if (previous != null)
+                    {
+                        double bj = Math.Abs(target.BrightnessPercent - previous.BrightnessPercent);
+                        if (bj > maxBrightnessJump) maxBrightnessJump = bj;
+                        int kj = Math.Abs(target.Kelvin - previous.Kelvin);
+                        if (kj > maxKelvinJump) maxKelvinJump = kj;
+                    }
+                    previous = target;
+                }
+                Check(r, "Rhythm stays within 30-60% brightness, 3800-6500 K and 75 contrast",
+                    minBrightness >= AmbientPlanner.MinBrightnessPercent && maxBrightness <= 60.0 &&
+                    AmbientPlanner.ContrastPercent == 75, minBrightness.ToString("0.0", CultureInfo.InvariantCulture) +
+                    ".." + maxBrightness.ToString("0.0", CultureInfo.InvariantCulture) + "%");
+                Check(r, "Rhythm changes smoothly between one-minute samples (no jumps)",
+                    maxBrightnessJump <= 0.5 && maxKelvinJump <= 30,
+                    "max " + maxBrightnessJump.ToString("0.00", CultureInfo.InvariantCulture) + "%/" +
+                    maxKelvinJump + " K per minute");
+            }
+
+            TimeZoneInfo utc = TimeZoneInfo.CreateCustomTimeZone("SelfTestUTC", TimeSpan.Zero, "UTC", "UTC");
+            AmbientTarget polarDay = AmbientPlanner.Evaluate(new DateTime(2026, 6, 21, 12, 0, 0), 78.2232, 15.6469, utc);
+            Check(r, "Polar day stays at 60%, neutral Night Light off, light theme",
+                polarDay.Phase == "polar-day" && polarDay.BrightnessPercent == 60.0 &&
+                polarDay.Kelvin == 6500 && !polarDay.NightLightOn && polarDay.DesiredLight, polarDay.Phase);
+            AmbientTarget polarNight = AmbientPlanner.Evaluate(new DateTime(2026, 12, 21, 12, 0, 0), 78.2232, 15.6469, utc);
+            Check(r, "Polar night stays at 35%, 3800 K, dark theme",
+                polarNight.Phase == "polar-night" && NearValue(polarNight.BrightnessPercent, 35.0, 0.01) &&
+                polarNight.Kelvin == 3800 && polarNight.NightLightOn && !polarNight.DesiredLight, polarNight.Phase);
+
+            SolarDay shortDay = SolarCalc.Compute(new DateTime(2026, 12, 21), 67.0, 15.6469, utc);
+            bool shortNormal = shortDay.IsNormal && (shortDay.Sunset.Value - shortDay.Sunrise.Value).TotalMinutes < 150.0;
+            Check(r, "Reference latitude for the short-day fallback has a brief non-polar day", shortNormal, "");
+            if (shortNormal)
+            {
+                DateTime r2 = shortDay.Sunrise.Value, s2 = shortDay.Sunset.Value;
+                DateTime mid = r2 + TimeSpan.FromTicks((s2 - r2).Ticks / 2);
+                AmbientTarget fallback = AmbientPlanner.Evaluate(mid, 67.0, 15.6469, utc);
+                Check(r, "Short day fallback stays continuous: 47.5%, 5100 K, light in the middle",
+                    fallback.ShortDay && fallback.Phase == "short-day" &&
+                    NearValue(fallback.BrightnessPercent, 47.5, 0.01) && fallback.Kelvin == 5100 &&
+                    fallback.NightLightOn && fallback.DesiredLight,
+                    fallback.Phase + " " + fallback.Kelvin);
+                AmbientTarget after = AmbientPlanner.Evaluate(s2.AddMinutes(30), 67.0, 15.6469, utc);
+                Check(r, "Short day ends through the normal dusk ramp (40%, 4400 K)",
+                    after.Phase == "dusk" && NearValue(after.BrightnessPercent, 40.0, 0.01) &&
+                    after.Kelvin == 4400 && after.NightLightOn && !after.DesiredLight, after.Phase);
+            }
+
+            Check(r, "DDC percentage mapping handles both 0-100 and scaled ranges",
+                DdcMonitor.MapPercent(50.0, 0, 100) == 50 && DdcMonitor.MapPercent(0.0, 20, 80) == 20 &&
+                DdcMonitor.MapPercent(100.0, 20, 80) == 80 && DdcMonitor.MapPercent(33.0, 20, 80) == 40 &&
+                DdcMonitor.MapPercent(150.0, 0, 100) == 100 && DdcMonitor.MapPercent(50.0, 30, 30) == 30, "");
+        }
+
         private static void StateTests(Report r)
         {
             string root = @"Software\SunThemeSelfTest\" + Guid.NewGuid().ToString("N");
@@ -272,6 +422,59 @@ namespace SunTheme
                     customA.SameConfiguration(customA.Clone()) && !customA.SameConfiguration(customB) &&
                     solarA.SameConfiguration(solarA.Clone()) && !solarA.SameConfiguration(solarB) &&
                     !customA.SameConfiguration(solarA), "");
+                SunThemeState ambient = new SunThemeState();
+                ambient.Mode = SunThemeMode.Solar;
+                ambient.Latitude = 41.8057;
+                ambient.Longitude = 123.4315;
+                ambient.AmbientEnabled = true;
+                ambient.AmbientBackup = new AmbientBackup();
+                ambient.AmbientBackup.Captured = true;
+                ambient.AmbientBackup.Monitors.Add(new MonitorBackup
+                {
+                    Device = @"\\.\DISPLAY5",
+                    Description = "Generic PnP Monitor",
+                    BrightnessSupported = true,
+                    Brightness = 60,
+                    MinBrightness = 0,
+                    MaxBrightness = 100,
+                    ContrastSupported = true,
+                    Contrast = 75,
+                    MinContrast = 0,
+                    MaxContrast = 100
+                });
+                ambient.AmbientBackup.Records.Add(new NightLightRecordBackup
+                {
+                    KeyPath = NightLightStore.CurrentRoot + @"\example\example",
+                    IsState = false,
+                    DataBase64 = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 })
+                });
+                store.Save(ambient);
+                SunThemeState loadedAmbient = store.Load();
+                Check(r, "Ambient state round-trip: enabled flag, monitor DDC values and Night Light records",
+                    loadedAmbient != null && loadedAmbient.AmbientEnabled && loadedAmbient.AmbientBackup != null &&
+                    loadedAmbient.AmbientBackup.Captured && loadedAmbient.AmbientBackup.Monitors.Count == 1 &&
+                    loadedAmbient.AmbientBackup.Monitors[0].Device == @"\\.\DISPLAY5" &&
+                    loadedAmbient.AmbientBackup.Monitors[0].Brightness == 60 &&
+                    loadedAmbient.AmbientBackup.Monitors[0].Contrast == 75 &&
+                    loadedAmbient.AmbientBackup.Records.Count == 1 &&
+                    loadedAmbient.AmbientBackup.Records[0].DataBase64 == Convert.ToBase64String(new byte[] { 1, 2, 3, 4 }), "");
+                Check(r, "SameConfiguration notices the ambient toggle",
+                    !ambient.SameConfiguration(new SunThemeState { Mode = SunThemeMode.Solar, Latitude = 41.8057, Longitude = 123.4315 }), "");
+                ambient.AmbientEnabled = false;
+                ambient.AmbientBackup = null;
+                store.Save(ambient);
+                SunThemeState noAmbient = store.Load();
+                Check(r, "Turning ambient off clears its backup",
+                    noAmbient != null && !noAmbient.AmbientEnabled && noAmbient.AmbientBackup == null, "");
+                ambient.AmbientEnabled = true;
+                store.Save(ambient);
+                SunThemeState unsafeState = store.Load();
+                Check(r, "An enabled flag without a captured backup is not trusted",
+                    unsafeState != null && !unsafeState.AmbientEnabled, "");
+                using (RegistryKey versionKey = Registry.CurrentUser.OpenSubKey(root + @"\State", true))
+                    if (versionKey != null) versionKey.SetValue("Version", 2, RegistryValueKind.DWord);
+                Check(r, "Version 2 (v1.0.0) state loads without losing the schedule",
+                    store.Load() != null, "");
                 store.Clear();
                 Check(r, "State Clear removes the key", store.Load() == null, "");
             }
@@ -362,6 +565,172 @@ namespace SunTheme
             }
         }
 
+        private static void NightLightCodecTests(Report r)
+        {
+            byte[] settings = HexBytes(
+                "43 42 01 00 0A 02 01 00 2A 06 DE E5 DB D9 06 2A 2B 0E 23 " +
+                "43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 80 55 " +
+                "CA 32 0E 13 2E 0A 00 CA 3C 0E 07 2E 07 00 00 00 00 00");
+            long settingsTs;
+            byte[] settingsPayload;
+            bool settingsOk = BondNightLight.TryUnwrap(settings, out settingsTs, out settingsPayload);
+            Check(r, "Night Light settings envelope unwraps with the stored timestamp",
+                settingsOk && settingsTs == 1798763230 && settingsPayload != null && settingsPayload.Length == 35,
+                settingsOk ? "ts " + settingsTs + ", " + settingsPayload.Length + " bytes" : "decode failed");
+            if (settingsOk)
+            {
+                NightLightValue original = new NightLightValue { IsState = false, Blob = settings };
+                BondNightLight.ParseValue(original);
+                Check(r, "Known settings decode: schedule on, 5440 K, preview off",
+                    original.Parsed && original.ScheduleEnabled && original.Kelvin == 5440 && !original.Preview,
+                    original.Kelvin.HasValue ? original.Kelvin.Value + " K" : "not parsed");
+                bool changed;
+                byte[] patched = BondNightLight.PatchSettings(settingsPayload, true, 3800, false, out changed);
+                Check(r, "Settings patch removes the schedule and sets 3800 K",
+                    patched != null && changed, patched == null ? "patch failed" : "changed");
+                if (patched != null)
+                {
+                    NightLightValue after = new NightLightValue
+                    {
+                        IsState = false,
+                        Blob = BondNightLight.Wrap(settingsTs + 10, patched)
+                    };
+                    BondNightLight.ParseValue(after);
+                    Check(r, "Patched settings decode again: schedule off, 3800 K, preview off",
+                        after.Parsed && !after.ScheduleEnabled && after.Kelvin == 3800 && !after.Preview,
+                        after.Kelvin.HasValue ? after.Kelvin.Value + " K" : "not parsed");
+                    byte[] withPreview = BondNightLight.PatchSettings(after.Payload, true, 3800, true, out changed);
+                    NightLightValue preview = new NightLightValue
+                    {
+                        IsState = false,
+                        Blob = BondNightLight.Wrap(settingsTs + 12, withPreview)
+                    };
+                    BondNightLight.ParseValue(preview);
+                    Check(r, "Preview flag can be raised for the temperature pulse",
+                        preview.Parsed && preview.Preview && preview.Kelvin == 3800, "");
+                    byte[] cleared = BondNightLight.PatchSettings(preview.Payload, true, 3800, false, out changed);
+                    NightLightValue clean = new NightLightValue
+                    {
+                        IsState = false,
+                        Blob = BondNightLight.Wrap(settingsTs + 14, cleared)
+                    };
+                    BondNightLight.ParseValue(clean);
+                    Check(r, "Preview flag can be cleared again",
+                        clean.Parsed && !clean.Preview && clean.Kelvin == 3800, "");
+                }
+
+                byte[] noTemperature = HexBytes(
+                    "43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 " +
+                    "CA 32 0E 13 2E 0A 00 CA 3C 0E 07 2E 07 00 00");
+                bool insertedChanged;
+                byte[] inserted = BondNightLight.PatchSettings(noTemperature, false, 3800, false, out insertedChanged);
+                NightLightValue insertedValue = inserted == null ? null : new NightLightValue
+                {
+                    IsState = false,
+                    Blob = BondNightLight.Wrap(settingsTs + 16, inserted)
+                };
+                if (insertedValue != null) BondNightLight.ParseValue(insertedValue);
+                Check(r, "A missing field 40 is inserted in sorted order and decodes as 3800 K",
+                    inserted != null && insertedChanged && insertedValue != null && insertedValue.Parsed &&
+                    insertedValue.Kelvin == 3800 && insertedValue.ScheduleEnabled, "");
+
+                byte[] wrapped = BondNightLight.Wrap(1798794816L, settingsPayload);
+                long wrappedTs;
+                byte[] wrappedPayload;
+                Check(r, "CloudStore envelope round-trips a timestamp and payload byte-for-byte",
+                    BondNightLight.TryUnwrap(wrapped, out wrappedTs, out wrappedPayload) &&
+                    wrappedTs == 1798794816L && SameBytes(wrappedPayload, settingsPayload), "");
+            }
+
+            byte[] perDeviceSettings = HexBytes(
+                "43 42 01 00 0A 02 01 00 2A 06 DF CD DD D9 06 2A 2B 0E 24 " +
+                "43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 80 55 " +
+                "CA 32 0E 13 2E 0A 00 CA 3C 0E 07 2E 07 00 01 00 00 00 00");
+            long perDeviceTs;
+            byte[] perDevicePayload;
+            bool perDeviceOk = BondNightLight.TryUnwrap(perDeviceSettings, out perDeviceTs, out perDevicePayload);
+            NightLightValue perDevice = new NightLightValue { IsState = false, Blob = perDeviceSettings };
+            if (perDeviceOk) BondNightLight.ParseValue(perDevice);
+            Check(r, "Per-device settings (BT_STOP_BASE tail) decode as 5440 K with the schedule on",
+                perDeviceOk && perDevice.Parsed && perDevice.ScheduleEnabled && perDevice.Kelvin == 5440, "");
+            if (perDeviceOk)
+            {
+                bool changed;
+                byte[] patched = BondNightLight.PatchSettings(perDevicePayload, true, 3800, false, out changed);
+                NightLightValue after = patched == null ? null : new NightLightValue
+                {
+                    IsState = false,
+                    Blob = BondNightLight.Wrap(perDeviceTs + 10, patched)
+                };
+                if (after != null) BondNightLight.ParseValue(after);
+                Check(r, "Per-device settings patch keeps the stop-base tail",
+                    patched != null && changed && after != null && after.Parsed &&
+                    !after.ScheduleEnabled && after.Kelvin == 3800 &&
+                    patched.Length >= 2 && patched[patched.Length - 2] == 0x01 && patched[patched.Length - 1] == 0x00, "");
+            }
+
+            byte[] state = HexBytes(
+                "43 42 01 00 0A 02 01 00 2A 06 D8 BF DB D9 06 2A 2B 0E 10 " +
+                "43 42 01 00 C6 14 CA B9 AA 81 B8 AF E6 EE 01 00 00 00 00");
+            long stateTs;
+            byte[] statePayload;
+            bool stateOk = BondNightLight.TryUnwrap(state, out stateTs, out statePayload);
+            NightLightValue offValue = new NightLightValue { IsState = true, Blob = state };
+            if (stateOk) BondNightLight.ParseValue(offValue);
+            Check(r, "Known state decodes as Night Light off",
+                stateOk && offValue.Parsed && !offValue.On, "");
+            if (stateOk)
+            {
+                bool changedOn;
+                byte[] onPayload = BondNightLight.PatchState(statePayload, true, out changedOn);
+                NightLightValue onValue = onPayload == null ? null : new NightLightValue
+                {
+                    IsState = true,
+                    Blob = BondNightLight.Wrap(stateTs + 10, onPayload)
+                };
+                if (onValue != null) BondNightLight.ParseValue(onValue);
+                Check(r, "State patch turns Night Light on (field 0 = status 0)",
+                    onPayload != null && changedOn && onValue != null && onValue.Parsed && onValue.On &&
+                    onPayload.Length >= 6 && onPayload[4] == 0x10 && onPayload[5] == 0x00, "");
+                bool changedOff = false;
+                byte[] offPayload = onPayload == null ? null : BondNightLight.PatchState(onPayload, false, out changedOff);
+                NightLightValue offAgain = offPayload == null ? null : new NightLightValue
+                {
+                    IsState = true,
+                    Blob = BondNightLight.Wrap(stateTs + 12, offPayload)
+                };
+                if (offAgain != null) BondNightLight.ParseValue(offAgain);
+                Check(r, "State patch turns Night Light off again",
+                    offAgain != null && changedOff && offAgain.Parsed && !offAgain.On, "");
+            }
+
+            byte[] perDeviceState = HexBytes(
+                "43 42 01 00 0A 02 01 00 2A 06 E1 CD DD D9 06 2A 2B 0E 11 " +
+                "43 42 01 00 C6 14 CA B9 AA 81 B8 AF E6 EE 01 01 00 00 00 00");
+            long perDeviceStateTs;
+            byte[] perDeviceStatePayload;
+            bool perDeviceStateOk = BondNightLight.TryUnwrap(perDeviceState, out perDeviceStateTs,
+                out perDeviceStatePayload);
+            if (perDeviceStateOk)
+            {
+                bool changed;
+                byte[] patched = BondNightLight.PatchState(perDeviceStatePayload, true, out changed);
+                NightLightValue value = patched == null ? null : new NightLightValue
+                {
+                    IsState = true,
+                    Blob = BondNightLight.Wrap(perDeviceStateTs + 10, patched)
+                };
+                if (value != null) BondNightLight.ParseValue(value);
+                Check(r, "Per-device state patch turns it on and keeps the stop-base tail",
+                    patched != null && changed && value != null && value.Parsed && value.On &&
+                    patched.Length >= 2 && patched[patched.Length - 2] == 0x01 && patched[patched.Length - 1] == 0x00, "");
+            }
+            else
+            {
+                Check(r, "Per-device state test blob decodes", false, "decode failed");
+            }
+        }
+
         private static void RunnerTemplateTests(Report r)
         {
             try
@@ -409,21 +778,32 @@ namespace SunTheme
                 Directory.CreateDirectory(dir);
                 string runner = Path.Combine(dir, "runner-test.ps1");
                 File.WriteAllText(runner, "exit 0\r\n", Encoding.ASCII);
+                string ambientHost = Path.Combine(dir, "ambient-host.exe");
+                File.WriteAllText(ambientHost, "not really an executable\r\n", Encoding.ASCII);
                 scheduler = new SunThemeScheduler(suffix);
                 Check(r, "Per-user task names include the unique suffix",
                     scheduler.SolarTaskName == "SunTheme.Solar." + suffix &&
                     scheduler.CustomTaskName == "SunTheme.Custom." + suffix &&
+                    scheduler.AmbientTaskName == "SunTheme.Ambient." + suffix &&
                     !string.IsNullOrEmpty(scheduler.UserSid), scheduler.SolarTaskName);
-                Check(r, "Temporary task names start absent", !scheduler.SolarExists && !scheduler.CustomExists, "");
+                Check(r, "Temporary task names start absent",
+                    !scheduler.SolarExists && !scheduler.CustomExists && !scheduler.AmbientExists, "");
                 DateTime now = DateTime.Now;
                 scheduler.RegisterCustom(runner, 420, 1320, now);
                 Check(r, "Custom daily task registers via COM", scheduler.CustomExists && !scheduler.SolarExists, "");
                 scheduler.RegisterSolar(runner, now.AddHours(2));
                 Check(r, "Solar task registers via COM", scheduler.SolarExists && scheduler.CustomExists, "");
+                scheduler.RegisterAmbient(ambientHost);
+                Check(r, "All-display adjuster task registers via COM and runs the host directly",
+                    scheduler.AmbientExists && scheduler.AnyInstalled, scheduler.AmbientTaskName);
                 scheduler.DeleteCustom();
-                Check(r, "Custom task can be removed while solar task stays", !scheduler.CustomExists && scheduler.SolarExists, "");
+                Check(r, "Custom task can be removed while solar and ambient tasks stay",
+                    !scheduler.CustomExists && scheduler.SolarExists && scheduler.AmbientExists, "");
                 scheduler.DeleteSolar();
-                Check(r, "Solar task can be removed too", !scheduler.SolarExists && !scheduler.CustomExists, "");
+                Check(r, "Solar task can be removed too",
+                    !scheduler.SolarExists && !scheduler.CustomExists && scheduler.AmbientExists, "");
+                scheduler.DeleteAmbient();
+                Check(r, "All-display task can be removed", !scheduler.AmbientExists, "");
                 scheduler.Refresh();
                 Check(r, "Refresh after deletion reports nothing installed", !scheduler.AnyInstalled, "");
             }

@@ -19,10 +19,12 @@ namespace SunTheme
         public readonly string UserSid;
         public readonly string SolarTaskName;
         public readonly string CustomTaskName;
+        public readonly string AmbientTaskName;
 
         public bool SolarExists { get; private set; }
         public bool CustomExists { get; private set; }
-        public bool AnyInstalled { get { return SolarExists || CustomExists; } }
+        public bool AmbientExists { get; private set; }
+        public bool AnyInstalled { get { return SolarExists || CustomExists || AmbientExists; } }
 
         public SunThemeScheduler() : this(null) { }
 
@@ -37,6 +39,7 @@ namespace SunTheme
             suffix = SanitizeTaskPart(suffix);
             SolarTaskName = "SunTheme.Solar." + suffix;
             CustomTaskName = "SunTheme.Custom." + suffix;
+            AmbientTaskName = "SunTheme.Ambient." + suffix;
             Refresh();
         }
 
@@ -69,6 +72,7 @@ namespace SunTheme
         {
             SolarExists = TaskExists(SolarTaskName);
             CustomExists = TaskExists(CustomTaskName);
+            AmbientExists = TaskExists(AmbientTaskName);
         }
 
         private static bool TaskExists(string name)
@@ -122,6 +126,7 @@ namespace SunTheme
         {
             DeleteSolar();
             DeleteCustom();
+            DeleteAmbient();
         }
 
         private dynamic CreateBaseTask(dynamic service, string description)
@@ -166,6 +171,14 @@ namespace SunTheme
             dynamic folder = RootFolder(service);
             folder.RegisterTaskDefinition(taskName, def, 6 /* TASK_CREATE_OR_UPDATE */, UserName, null,
                 3 /* TASK_LOGON_INTERACTIVE_TOKEN */, null);
+        }
+
+        private static void AddHostAction(dynamic def, string hostPath)
+        {
+            dynamic action = def.Actions.Create(0); // TASK_ACTION_EXEC
+            action.Path = hostPath;
+            action.Arguments = "--ambient";
+            action.WorkingDirectory = Path.GetDirectoryName(hostPath);
         }
 
         private static string TaskTime(DateTime time)
@@ -217,6 +230,33 @@ namespace SunTheme
             trigger.StartBoundary = TaskTime(firstOccurrence);
             trigger.DaysInterval = 1;
             trigger.Enabled = true;
+        }
+
+        /// <summary>
+        /// Creates/updates the per-user background adjuster task. It starts at sign-in, runs until
+        /// the feature is turned off, and is removed together with the other SunTheme tasks.
+        /// </summary>
+        public void RegisterAmbient(string hostPath)
+        {
+            dynamic service = NewService();
+            dynamic def = CreateBaseTask(service,
+                "SunTheme：按当地日出日落调节所有显示器的亮度、对比度、Windows 夜览与浅色/深色主题。关闭该功能或重新运行 SunTheme.exe 可移除。");
+            def.Settings.ExecutionTimeLimit = "PT0S";
+            def.Settings.MultipleInstances = 2; // ignore a new instance while one is running
+            def.Settings.RestartCount = 3;
+            def.Settings.RestartInterval = "PT1M";
+            AddLogonTrigger(def);
+            AddHostAction(def, hostPath);
+            Register(service, def, AmbientTaskName);
+            Refresh();
+            if (!AmbientExists) throw new InvalidOperationException("系统任务写入后未找到全显示器调节任务。");
+        }
+
+        public void DeleteAmbient()
+        {
+            DeleteTaskNamed(AmbientTaskName);
+            AmbientExists = TaskExists(AmbientTaskName);
+            if (AmbientExists) throw new InvalidOperationException("无法移除全显示器调节的系统任务。");
         }
     }
 }
